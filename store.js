@@ -97,6 +97,8 @@
       o.v = Number.isSafeInteger(o.v) && o.v > 0 ? o.v : 1;
       if (!isDate(o.created)) o.created = today();
       o.doneAt = o.step === 'done' && isDate(o.doneAt) ? o.doneAt : null;
+      o.cancelled = isDate(o.cancelled) ? o.cancelled : null;
+      o.check = typeof o.check === 'string' ? o.check : '';
       o.history = (Array.isArray(o.history) ? o.history : []).filter((h) => h && typeof h.t === 'string' && !isNaN(new Date(h.t)))
         .map((h) => ({ t: /Z$/.test(h.t) ? stamp(new Date(h.t)) : h.t, who: String(h.who || ''), what: String(h.what || '') }));
       if (!o.history.length) o.history = [{ t: o.created + 'T00:00:00', who: '', what: 'Earlier history is not available' }];
@@ -149,7 +151,7 @@
     taken.add(no);
     const step = STEPS[Math.max(0, stepIndex(data && data.step))].key, t = today();
     let id; do { id = 'o' + no + '-' + Math.random().toString(36).slice(2, 6); } while (s.orders.some((o) => o.id === id));
-    const o = Object.assign({ id, no, step, created: t, doneAt: step !== 'done' ? null : isDate(data.doneAt) && data.doneAt <= t ? data.doneAt : data.doneAt === '' ? null : t, v: 1,
+    const o = Object.assign({ id, no, step, created: t, doneAt: step !== 'done' ? null : isDate(data.doneAt) && data.doneAt <= t ? data.doneAt : data.doneAt === '' ? null : t, cancelled: null, check: data && typeof data.check === 'string' ? data.check.slice(0, 600) : '', v: 1,
       history: [{ t: now(), who, what: what || 'created the order' }] }, d);
     s.orders.push(o);
     return o;
@@ -171,11 +173,12 @@
     PEOPLE, STEPS, FIELDS, today, addDays, daysBetween, stepIndex, person, ownerOf, clean,
     step: (k) => STEPS[stepIndex(k)], orders: () => read().orders, get,
     onChange: (fn) => listeners.push(fn),
-    isLate: (o) => o.step !== 'done' && !!o.due && o.due < today(),
+    isOpen: (o) => o.step !== 'done' && !o.cancelled,
+    isLate: (o) => o.step !== 'done' && !o.cancelled && !!o.due && o.due < today(),
     /* Money is added up in whole cents, line by line, so 3 x 0.10 is 0.30 and the order value equals the sum of its lines. */
     lineTotal: (i) => cents(i.qty * i.price),
     total: (o) => cents(o.items.reduce((a, i) => a + cents(i.qty * i.price), 0)),
-    canAdvance: (role, o) => { const st = STEPS[stepIndex(o.step)]; return !!st && !!st.owner && (role === 'owner' || role === st.owner); },
+    canAdvance: (role, o) => { const st = STEPS[stepIndex(o.step)]; return !o.cancelled && !!st && !!st.owner && (role === 'owner' || role === st.owner); },
     create(data, who) { sync(); const o = create(data, who); commit([{ order: o, h: o.history[0] }]); return o; },
     update: (id, baseV, changes, who) => change(id, baseV, who, (o) => {
       const keys = Object.keys(changes || {}).filter((k) => FIELDS[k]), next = clean(Object.assign({}, o, changes));
@@ -184,10 +187,19 @@
     }),
     move: (id, baseV, who, dir) => change(id, baseV, who, (o) => {
       const i = stepIndex(o.step), j = Math.min(STEPS.length - 1, Math.max(0, i + (dir > 0 ? 1 : -1)));
-      if (j === i) return '';
+      if (j === i || o.cancelled) return '';
       o.step = STEPS[j].key; o.doneAt = o.step === 'done' ? today() : null;
       return dir > 0 ? STEPS[i].past : 'moved the order back to "' + STEPS[j].label + '"';
     }),
+    /* An order that falls through is cancelled, not deleted: it stays in the list with its history and can be put back. */
+    cancel: (id, baseV, who, why) => change(id, baseV, who, (o) => {
+      if (o.cancelled || o.step === 'done') return '';
+      o.cancelled = today(); why = String(why == null ? '' : why).trim().slice(0, 120);
+      return 'cancelled the order' + (why ? ': ' + why : '');
+    }),
+    restore: (id, baseV, who) => change(id, baseV, who, (o) => { if (!o.cancelled) return ''; o.cancelled = null; return 'put the cancelled order back'; }),
+    /* What the import asked somebody to look at stays on the order until a person says it has been looked at. */
+    checked: (id, baseV, who) => change(id, baseV, who, (o) => { if (!o.check) return ''; o.check = ''; return 'checked the details that came from the Excel file'; }),
     importRows(rows, who, file) {
       const s = sync(), taken = new Set(s.orders.map((o) => o.no));
       rows = (rows || []).filter(Boolean);

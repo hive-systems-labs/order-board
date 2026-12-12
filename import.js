@@ -263,6 +263,7 @@
     return { rows, warns, says, order, askOrder: either > 0 || monthFirst > 0 };
   }
 
+  U.loadXlsx = script; // the same Excel code writes the file that "Download as Excel" saves
   U.views.import = (el) => {
     if (!st) {
       el.innerHTML = '<div class="pagehead"><div><h2>Bring in the Excel file</h2><p class="muted">Done once, at the start. Nothing is imported until you have seen what will happen to every row.</p></div></div>' +
@@ -292,10 +293,10 @@
       '<section class="panel"><h3>2. What will happen</h3><div class="tiles small">' + tile('good', 'ok', 'Ready', 'imported as they are') + tile('warn', 'look', 'To check', 'imported; the row says what to check') + tile('bad', 'skip', 'Left out', 'not imported; the row says why') + '</div>' +
       (rowsOut.length > 10 && cnt.look + cnt.skip ? '<div class="actions" role="group" aria-label="Rows shown">' + [['all', 'All rows'], ['look', 'To check'], ['skip', 'Left out']].filter((f) => cnt[f[0]]).map(([k, t]) =>
         '<button type="button" data-f="' + k + '" aria-pressed="' + (st.filter === k) + '">' + (st.filter === k ? '<b>' + t + ' (' + cnt[k] + ')</b>' : t + ' (' + cnt[k] + ')') + '</button>').join('') + '</div>' : '') +
-      '<div class="tablewrap tall"><table class="orders imp"><thead><tr><th>Row</th><th>Order</th><th>Customer</th><th>Item</th><th class="num">Qty</th><th class="num">Unit price</th><th>Due</th><th>Step</th><th>Result</th></tr></thead><tbody>' +
-      part.map((x) => '<tr class="' + x.state + '"><td>' + x.line + '</td><td>' + esc(x.order.no || '-') + '</td><td>' + esc(x.order.customer || '-') + '</td><td class="clip">' + esc(x.order.items[0].name || '-') + '</td>' +
-        '<td class="num">' + x.order.items[0].qty + '</td><td class="num">' + (x.price == null ? '-' : U.money(x.price)) + '</td><td>' + (x.order.due ? longDate(x.order.due) : '-') + '</td>' +
-        '<td>' + (x.order.step ? esc(S.step(x.order.step).label) : '-') + '</td><td><b>' + label[x.state] + '</b>' + (x.msgs.length ? '<br><span class="muted">' + esc(x.msgs.join('; ')) + '</span>' : '') + '</td></tr>').join('') + '</tbody></table></div>' +
+      '<div class="tablewrap tall"><table class="orders imp stack"><thead><tr><th>Row</th><th>Order</th><th>Customer</th><th>Item</th><th class="num">Qty</th><th class="num">Unit price</th><th>Due</th><th>Step</th><th>Result</th></tr></thead><tbody>' +
+      part.map((x) => '<tr class="' + x.state + '"><td data-h="Row">' + x.line + '</td><td data-h="Order">' + esc(x.order.no || '-') + '</td><td class="main">' + esc(x.order.customer || '-') + '</td><td class="clip" data-h="Item">' + esc(x.order.items[0].name || '-') + '</td>' +
+        '<td class="num" data-h="Qty">' + x.order.items[0].qty + '</td><td class="num" data-h="Unit price">' + (x.price == null ? '-' : U.money(x.price)) + '</td><td data-h="Due">' + (x.order.due ? longDate(x.order.due) : '-') + '</td>' +
+        '<td data-h="Step">' + (x.order.step ? esc(S.step(x.order.step).label) : '-') + '</td><td class="wide"><b>' + label[x.state] + '</b>' + (x.msgs.length ? '<br><span class="muted">' + esc(x.msgs.join('; ')) + '</span>' : '') + '</td></tr>').join('') + '</tbody></table></div>' +
       (part.length < shown.length ? '<p class="muted">The first ' + CAP + ' of ' + shown.length + ' rows are shown. <button type="button" class="link" id="showall">Show all ' + shown.length + '</button></p>' : '') +
       '<div class="actions"><button type="button" class="primary" id="doimport"' + (good.length ? '' : ' disabled') + '>Import ' + U.plural(good.length, 'order') + '</button><span class="muted">' +
       (!good.length ? 'Nothing to import: every row is already in the app or is left out for the reason on its row.' : cnt.skip ? 'Rows left out stay in the Excel file; fix them there or type them in by hand.' : 'Every row will be imported.') + '</span></div></section>';
@@ -307,10 +308,10 @@
     if (U.$('showall')) U.$('showall').onclick = () => { st.all = true; again(); };
     U.$('other').onclick = () => { st = null; U.render(); };
     U.$('doimport').onclick = () => {
-      const name = st.name, orders = good.map((x) => Object.assign({}, x.order, { note: [x.order.note, x.keep.length ? '[In the Excel file: ' + x.keep.join(', ') + ']' : ''].filter(Boolean).join(' ') }));
+      const name = st.name, orders = good.map((x) => Object.assign({}, x.order, { note: [x.order.note, x.keep.length ? '[In the Excel file: ' + x.keep.join(', ') + ']' : ''].filter(Boolean).join(' '), check: x.state === 'look' ? x.msgs.join('; ') : '' }));
       st = null;
       const c = S.importRows(orders, U.me().id, name);
-      U.toast('<b>' + U.plural(c, 'order') + '</b> imported from ' + esc(name) + '. Each one says so in its history.' + (cnt.look ? ' ' + cnt.look + ' had something to check.' : '') + (cnt.skip ? ' ' + U.plural(cnt.skip, 'row') + ' left out.' : ''), 9000); U.go('all');
+      U.toast('<b>' + U.plural(c, 'order') + '</b> imported from ' + esc(name) + '. Each one says so in its history.' + (cnt.look ? ' ' + cnt.look + ' had something to check: they are listed here, and each one says what to check.' : '') + (cnt.skip ? ' ' + U.plural(cnt.skip, 'row') + ' left out.' : ''), 9000); U.showFilter(cnt.look ? 'check' : 'open'); U.go('all');
     };
   };
 })();

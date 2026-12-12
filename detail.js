@@ -63,7 +63,8 @@
     const waiting = st.owner ? S.ownerOf(st.owner) : null;
     paint('<div class="dhead"><div><span class="no">Order #' + esc(o.no) + '</span><h2 id="dtitle"' + WRAP + '>' + esc(o.customer) + '</h2></div><button type="button" class="x" id="dclose" data-close aria-label="Close">×</button></div>' +
       '<ol class="track">' + S.STEPS.map((s, k) => '<li class="' + (k < i ? 'past' : k === i ? 'now' : '') + '">' + esc(s.label) + '</li>').join('') + '</ol>' +
-      '<p class="status"><span class="due ' + d.c + '">' + d.t + '</span>' + (!waiting ? (o.doneAt ? ' · delivered ' + U.fmtDate(o.doneAt) : ' · delivered, date not recorded') : waiting.id === me.id ? ' · waiting on <b>you</b>' : ' · waiting on <b>' + esc(waiting.name) + '</b> (' + esc(waiting.title) + ')') + '</p>' +
+      '<p class="status"><span class="due ' + d.c + '">' + d.t + '</span>' + (o.cancelled ? ' · it was at the step “' + esc(st.label) + '”' : !waiting ? (o.doneAt ? ' · delivered ' + U.fmtDate(o.doneAt) : ' · delivered, date not recorded') : waiting.id === me.id ? ' · waiting on <b>you</b>' : ' · waiting on <b>' + esc(waiting.name) + '</b> (' + esc(waiting.title) + ')') + '</p>' +
+      (o.check && canEdit() ? '<div class="banner warn"><b>From the Excel file, to check:</b> ' + esc(o.check) + '. <button type="button" class="link" id="chk">Mark as checked</button></div>' : '') +
       '<dl class="facts">' + (role !== 'workshop' ? '<dt>Contact</dt><dd' + WRAP + '>' + esc(o.contact || '-') + '</dd><dt>Deliver to</dt><dd' + WRAP + '>' + esc(o.address || '-') + '</dd>' : '') +
       '<dt>Due</dt><dd>' + U.fmtDate(o.due) + '</dd>' + (o.note ? '<dt>Note</dt><dd' + WRAP + '>' + esc(o.note) + '</dd>' : '') + '</dl>' +
       '<table class="items"><thead><tr><th>Item</th><th class="num">Qty</th>' + (money ? '<th class="num">Unit price</th><th class="num">Total</th>' : '') + '</tr></thead><tbody>' +
@@ -71,7 +72,8 @@
         '<tr><td class="muted" colspan="' + (money ? 4 : 2) + '">No items listed.</td></tr>') +
       (money ? '<tr class="sum"><td colspan="3">Order value</td><td class="num">' + U.money(S.total(o)) + '</td></tr>' : '') + '</tbody></table>' +
       '<div class="actions">' + (S.canAdvance(role, o) ? '<button type="button" class="primary" id="adv">' + esc(st.action) + '</button>' : '') +
-      (canEdit() ? '<button type="button" id="edit">Edit</button>' + (i > 0 ? '<button type="button" id="back">Move back to “' + esc(S.STEPS[i - 1].label) + '”</button>' : '') : '') + '</div>' +
+      (!canEdit() ? '' : o.cancelled ? '<button type="button" id="restore">Put the order back</button>' : '<button type="button" id="edit">Edit</button>' + (i > 0 ? '<button type="button" id="back">Move back to “' + esc(S.STEPS[i - 1].label) + '”</button>' : '') +
+        (o.step !== 'done' ? '<button type="button" id="cancel">Cancel order</button>' : '')) + '</div>' +
       '<h3>History <span class="muted">(newest first)</span></h3><ul class="history">' + o.history.slice().reverse().map((h) => '<li><span class="when">' + when(h.t) + '</span> <b>' + esc(S.person(h.who).name) + '</b> ' + esc(h.what) + '</li>').join('') + '</ul>');
     dlg.scrollTop = top;
     if (had || (again && document.activeElement === document.body)) (U.$(keep) || U.$('dclose')).focus({ preventScroll: true }); // redrawing must not drop the keyboard focus
@@ -79,9 +81,23 @@
     const act = (dir) => {
       if (Date.now() - movedAt < 600) return;
       movedAt = Date.now();
-      const r = S.move(id, o.v, U.me().id, dir);
+      after(S.move(id, o.v, U.me().id, dir));
+    };
+    const after = (r, msg) => {
       if (r.missing) return gone();
-      if (!r.ok) { U.toast('Someone else changed this order a moment ago, so it was not moved. It is shown up to date now.'); open.seen = ''; view(id); }
+      if (!r.ok) { U.toast('Someone else changed this order a moment ago, so nothing was done. It is shown up to date now.'); open.seen = ''; view(id); }
+      else if (msg) U.toast(msg);
+    };
+    if (U.$('chk')) U.$('chk').onclick = () => after(S.checked(id, o.v, U.me().id));
+    if (U.$('restore')) U.$('restore').onclick = () => after(S.restore(id, o.v, U.me().id), 'Order #' + esc(o.no) + ' is back in the list, at the step it was at.');
+    /* Cancelling asks first, in the same place, and takes a reason that goes into the history. */
+    if (U.$('cancel')) U.$('cancel').onclick = () => {
+      dlg.querySelector('.actions').outerHTML = '<div class="banner warn" id="cask"><b>Cancel order #' + esc(o.no) + '?</b> It stays in the list with its history, and it can be put back later.' +
+        '<label>Reason, if you want to note one<input id="creason" maxlength="120" autocomplete="off"></label>' +
+        '<div class="actions"><button type="button" class="primary" id="cyes">Yes, cancel the order</button><button type="button" id="cno">No, keep it</button></div></div>';
+      U.$('creason').focus();
+      U.$('cno').onclick = () => { open.seen = ''; view(id); };
+      U.$('cyes').onclick = () => after(S.cancel(id, o.v, U.me().id, U.$('creason').value), 'Order #' + esc(o.no) + ' is cancelled. It is under “Cancelled orders” in All orders.');
     };
     if (U.$('adv')) U.$('adv').onclick = () => act(1);
     if (U.$('back')) U.$('back').onclick = () => act(-1);
@@ -104,7 +120,7 @@
       '<div id="stale" class="banner warn" role="status" hidden></div>' +
       '<label>Customer<input id="f-customer" list="custs" maxlength="80" value="' + esc(o.customer) + '" autocomplete="off"></label><datalist id="custs">' + names.map((n) => '<option value="' + esc(n) + '">').join('') + '</datalist>' +
       '<div class="two"><label>Contact<input id="f-contact" maxlength="120" value="' + esc(o.contact) + '"></label><label>Due date<input id="f-due" type="date" min="2000-01-01" max="2099-12-31" value="' + esc(o.due) + '"></label></div>' +
-      '<label>Deliver to<input id="f-address" maxlength="160" value="' + esc(o.address) + '"></label>' +
+      '<label>Deliver to<input id="f-address" maxlength="160" value="' + esc(o.address) + '"></label><p class="muted" id="fillnote" role="status" hidden></p>' +
       '<fieldset><legend>Items <span class="muted">(name, quantity, unit price)</span></legend><div id="irows">' + (o.items.length ? o.items : [BLANK]).map(row).join('') + '</div><button type="button" class="link" id="additem">+ Add an item</button></fieldset>' +
       '<label>Note<textarea id="f-note" rows="2" maxlength="600">' + esc(o.note) + '</textarea></label><p class="err" id="ferr" role="alert" hidden></p>' +
       '<div class="actions"><button type="submit" class="primary">Save</button><button type="button" data-close>Cancel</button></div>' +
@@ -115,6 +131,16 @@
     U.$('additem').onclick = () => { U.$('irows').insertAdjacentHTML('beforeend', row(BLANK)); U.$('irows').lastElementChild.querySelector('.iname').focus(); };
     U.$('irows').onclick = (e) => { if (e.target.closest('[data-rm]')) { e.target.closest('.irow').remove(); U.$('additem').focus(); } };
     U.$('oform').onsubmit = (e) => { e.preventDefault(); save(); };
+    /* A customer the list already knows: the contact and the address of their latest order are filled in, if both are still empty. */
+    const fill = () => {
+      const name = U.$('f-customer').value.trim().toLowerCase(), c = U.$('f-contact'), a = U.$('f-address');
+      if (!name || c.value.trim() || a.value.trim()) return;
+      const prev = S.orders().filter((x) => x.id !== id && x.customer.toLowerCase() === name && (x.contact || x.address)).pop();
+      if (!prev) return;
+      c.value = prev.contact; a.value = prev.address;
+      const n = U.$('fillnote'); n.hidden = false; n.textContent = 'Contact and address filled in from order #' + prev.no + '. Change them if this order is different.';
+    };
+    U.$('f-customer').addEventListener('input', fill); U.$('f-customer').addEventListener('change', fill);
     if (id) U.$('sim').onclick = () => {
       const c = S.get(id); if (!c) return stale();
       const at = SIM.findIndex((s) => c.note.includes(s)), next = SIM[(at + 1) % SIM.length];

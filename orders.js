@@ -29,7 +29,7 @@
 
   U.views.work = (el) => {
     const role = U.me().role, steps = S.STEPS.filter((s) => s.owner === role);
-    const mine = S.orders().filter((o) => steps.some((s) => s.key === o.step));
+    const mine = S.orders().filter((o) => !o.cancelled && steps.some((s) => s.key === o.step));
     const late = mine.filter(S.isLate).length;
     const lateText = !late ? ', none late' : mine.length === 1 ? ', and it is late' : late === mine.length ? ', all of them late' : ', ' + late + ' of them late';
     keepFocus(el, () => { el.innerHTML = '<div class="pagehead"><div><h2>' + esc(U.me().name) + ', this is what is waiting for you</h2>' +
@@ -45,8 +45,34 @@
   let q = '', filter = 'open';
   const norm = (s) => String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   const hay = (o) => norm(['#' + o.no, o.customer, itemsText(o), o.items.map((i) => i.name).join(' '), o.contact].join(' '));
-  const inFilter = (o) => filter === 'all' ? true : filter === 'open' ? o.step !== 'done' : filter === 'late' ? S.isLate(o) : o.step === filter;
-  const FILTERS = () => [['open', 'Open orders (not delivered yet)'], ['late', 'Late orders only']].concat(S.STEPS.map((s) => [s.key, 'Step: ' + s.label]), [['all', 'All orders, including delivered']]);
+  const inFilter = (o) => filter === 'all' ? true : filter === 'cancelled' ? !!o.cancelled : filter === 'check' ? !!o.check : o.cancelled ? false : filter === 'open' ? o.step !== 'done' : filter === 'late' ? S.isLate(o) : o.step === filter;
+  const rank = (o) => o.cancelled ? 2 : o.step === 'done' ? 1 : 0; // open orders first, then delivered, then cancelled
+  const SPECIAL = { check: ['No imported order is waiting to be checked.', ' from the Excel file, each with something to check'], cancelled: ['No order has been cancelled.', ', cancelled'] };
+  let shown = [];
+  U.showFilter = (f) => { filter = f; q = ''; };
+
+  /* The orders in the list right now, saved as an Excel file. If the Excel code cannot be loaded, the same rows are saved as CSV, which Excel also opens. */
+  function download() {
+    const list = shown.slice(), name = 'orders-' + S.today();
+    if (!list.length) return U.toast('There are no orders in the list to save.');
+    const head = ['Order #', 'Customer', 'Contact', 'Deliver to', 'Items', 'Value EUR', 'Due', 'Status', 'Delivered on', 'Note'];
+    const rows = list.map((o) => [o.no, o.customer, o.contact, o.address, itemsText(o), S.total(o), o.due, o.cancelled ? 'Cancelled' : S.step(o.step).label, o.doneAt || '', o.note]);
+    const told = (file) => U.toast('<b>' + U.plural(list.length, 'order') + '</b> saved as ' + esc(file) + ': the ones in the list now. Change the filter to save others.', 8000);
+    const csv = () => {
+      const cell = (v) => { v = String(v == null ? '' : v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['﻿' + [head].concat(rows).map((r) => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+      a.download = name + '.csv'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      told(name + '.csv');
+    };
+    U.loadXlsx().then(() => {
+      const ws = XLSX.utils.aoa_to_sheet([head].concat(rows)), wb = XLSX.utils.book_new();
+      ws['!cols'] = [8, 26, 26, 30, 44, 11, 12, 14, 12, 40].map((wch) => ({ wch }));
+      XLSX.utils.book_append_sheet(wb, ws, 'Orders'); XLSX.writeFile(wb, name + '.xlsx');
+      told(name + '.xlsx');
+    }).catch(csv);
+  }
+  const FILTERS = () => [['open', 'Open orders (not delivered yet)'], ['late', 'Late orders only']].concat(S.STEPS.map((s) => [s.key, 'Step: ' + s.label]), [['check', 'Imported orders still to check'], ['cancelled', 'Cancelled orders'], ['all', 'All orders, including delivered and cancelled']]);
   const filterName = () => { const f = FILTERS().find((x) => x[0] === filter); return f ? f[1].replace(/ \(.*| only$|, including.*/, '') : ''; };
 
   /* The heading, the search box and the filter are built once. Later changes, including one that arrives from
@@ -54,12 +80,13 @@
   U.views.all = (el) => {
     if (!el.querySelector('#allrows')) {
       el.innerHTML = '<div class="pagehead"><div><h2>All orders</h2><p class="muted">One list for everyone. Click an order to see its details and its history.</p></div>' +
-        '<button type="button" class="primary" data-new="1">New order</button></div>' +
+        '<span class="headbtns"><button type="button" id="export">Download as Excel</button><button type="button" class="primary" data-new="1">New order</button></span></div>' +
         '<div class="filters"><input type="search" id="q" placeholder="Search by customer, order number or item" aria-label="Search orders" autocomplete="off" value="' + esc(q) + '">' +
         '<select id="filter" aria-label="Which orders to show">' + FILTERS().map((f) => '<option value="' + f[0] + '">' + esc(f[1]) + '</option>').join('') + '</select></div>' +
         '<p class="muted" id="allcount" aria-live="polite" style="margin:0 0 8px"></p><div id="allrows"></div>';
       U.$('q').oninput = (e) => { q = e.target.value; U.views.all(el); };
       U.$('filter').onchange = (e) => { filter = e.target.value; U.views.all(el); };
+      U.$('export').onclick = download;
       U.$('allcount').onclick = (e) => {
         const b = e.target.closest('[data-show]'); if (!b) return;
         if (b.dataset.show === 'all') filter = 'all'; else q = '';
@@ -73,21 +100,22 @@
     const words = norm(q).split(/\s+/).filter(Boolean), all = S.orders(), money = showsMoney();
     const found = words.length ? all.filter((o) => { const h = hay(o); return words.every((w) => h.includes(w)); }) : all.slice();
     const list = found.filter(inFilter), more = found.length - list.length, typed = '“' + esc(q.trim()) + '”';
-    list.sort((a, b) => (a.step === 'done') - (b.step === 'done') || (a.step === 'done' ? (b.doneAt || '').localeCompare(a.doneAt || '') || byNo(b, a) : byDue(a, b)));
+    shown = list;
+    list.sort((a, b) => rank(a) - rank(b) || (rank(a) ? (b.doneAt || '').localeCompare(a.doneAt || '') || byNo(b, a) : byDue(a, b)));
     const showAll = '<button type="button" class="link" data-show="all">Show ' + (more === 1 ? 'it' : 'all ' + found.length) + '</button>';
     let count, empty = '';
     if (!all.length) { count = ''; empty = 'There are no orders yet. Press “New order” to add the first one.'; }
     else if (words.length && !found.length) { count = 'No order matches ' + typed + '. Check the spelling, or try the order number. <button type="button" class="link" data-show="clear">Clear the search</button>'; empty = 'No orders to show.'; }
     else if (words.length && !list.length) { count = 'Nothing under “' + esc(filterName()) + '” matches ' + typed + ', but ' + U.plural(more, 'other order') + (more === 1 ? ' does. ' : ' do. ') + showAll; empty = 'No orders to show.'; }
     else if (words.length) count = U.plural(list.length, 'order') + (list.length === 1 ? ' matches ' : ' match ') + typed + (more && filter !== 'all' ? '. ' + more + ' more outside “' + esc(filterName()) + '”. ' + showAll : '.');
-    else if (!list.length) { count = ''; empty = filter === 'late' ? 'Nothing is late.' : filter === 'open' ? 'There are no open orders. Delivered orders are under “All orders, including delivered”.' : 'No orders at the step “' + esc(S.step(filter).label) + '” right now.'; }
-    else count = U.plural(list.length, 'order') + (filter === 'all' ? '' : filter === 'open' ? ', not delivered yet' : filter === 'late' ? ' past the due date' : ' at the step “' + esc(S.step(filter).label) + '”') +
-      (filter === 'all' ? '. Open orders first, delivered ones at the end.' : filter === 'done' ? '. Latest first.' : list.length > 1 ? '. Most urgent first.' : '.');
+    else if (!list.length) { count = ''; empty = filter === 'late' ? 'Nothing is late.' : filter === 'open' ? 'There are no open orders. Delivered orders are under “All orders, including delivered and cancelled”.' : SPECIAL[filter] ? SPECIAL[filter][0] : 'No orders at the step “' + esc(S.step(filter).label) + '” right now.'; }
+    else count = U.plural(list.length, 'order') + (filter === 'all' ? '' : filter === 'open' ? ', not delivered yet' : filter === 'late' ? ' past the due date' : SPECIAL[filter] ? SPECIAL[filter][1] : ' at the step “' + esc(S.step(filter).label) + '”') +
+      (filter === 'all' ? '. Open orders first, delivered and cancelled ones at the end.' : filter === 'done' ? '. Latest first.' : list.length > 1 ? '. Most urgent first.' : '.');
     if (U.$('allcount').innerHTML !== count) U.$('allcount').innerHTML = count;
     U.$('allcount').hidden = !count;
     keepFocus(U.$('allrows'), () => { U.$('allrows').innerHTML = list.length ? '<div class="tablewrap"><table class="orders"><thead><tr><th>Order</th><th>Customer</th><th>Items</th><th>Due</th><th>Step</th>' + (money ? '<th class="num">Value</th>' : '') + '</tr></thead><tbody>' +
-      list.map((o) => { const d = U.dueText(o); return '<tr tabindex="0" data-open="' + attr(o.id) + '"><td>#' + esc(o.no) + '</td><td><b>' + esc(o.customer) + '</b></td><td class="clip">' + esc(itemsText(o)) + '</td>' +
-        '<td><span class="due ' + d.c + '">' + d.t + '</span></td><td><span class="chip s-' + esc(o.step) + '">' + esc(S.step(o.step).label) + '</span></td>' + (money ? '<td class="num">' + U.money(S.total(o)) + '</td>' : '') + '</tr>'; }).join('') +
+      list.map((o) => { const d = U.dueText(o); return '<tr tabindex="0" data-open="' + attr(o.id) + '"><td>#' + esc(o.no) + '</td><td><b>' + esc(o.customer) + '</b>' + (o.check ? ' <span class="chip s-check">to check</span>' : '') + '</td><td class="clip">' + esc(itemsText(o)) + '</td>' +
+        '<td><span class="due ' + d.c + '">' + d.t + '</span></td><td>' + (o.cancelled ? '<span class="chip s-cancelled">Cancelled</span>' : '<span class="chip s-' + esc(o.step) + '">' + esc(S.step(o.step).label) + '</span>') + '</td>' + (money ? '<td class="num">' + U.money(S.total(o)) + '</td>' : '') + '</tr>'; }).join('') +
       '</tbody></table></div>' : '<p class="empty">' + empty + '</p>'; });
   };
 

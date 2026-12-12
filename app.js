@@ -24,6 +24,7 @@
   };
   const plural = (n, w) => n + ' ' + w + (Number(n) === 1 ? '' : 's');
   function dueText(o) {
+    if (o.cancelled) return { t: 'Cancelled ' + fmtDate(o.cancelled), c: '' };
     if (o.step === 'done') return { t: o.due ? 'Was due ' + fmtDate(o.due) : 'No due date', c: '' };
     if (!o.due) return { t: 'No due date', c: 'warn' };
     const n = S.daysBetween(S.today(), o.due);
@@ -124,7 +125,7 @@
       '<p>You can also open this page in two windows of the same browser, pick a different person in each, and watch a change made in one appear in the other.</p>' +
       '<h3>What goes into the first version, and what I would leave out</h3>' +
       '<p>A first version should do a few things well. If the app is harder than the spreadsheet, people go back to the spreadsheet. That is also why each person’s own page here is one list with one large button per order.</p>' +
-      '<div class="cols"><div><h4>In the first version</h4><ul><li>Orders and their steps, named the way your team names them</li><li>Each person signs in with their own account and sees only their part (three or four roles)</li><li>A warning, instead of a silent overwrite, when two people change the same order</li><li>A history on every order: who changed what, and when</li><li>The owner’s dashboard: open orders, what is late, what was delivered this week</li><li>The old Excel orders brought in once, with a list of the rows that need a look</li><li>A daily backup, and the order list saved as a spreadsheet file when you want one (neither is shown in this demo)</li></ul></div>' +
+      '<div class="cols"><div><h4>In the first version</h4><ul><li>Orders and their steps, named the way your team names them</li><li>Each person signs in with their own account and sees only their part (three or four roles)</li><li>A warning, instead of a silent overwrite, when two people change the same order</li><li>A history on every order: who changed what, and when</li><li>The owner’s dashboard: open orders, what is late, what was delivered this week</li><li>The old Excel orders brought in once, with a list of the rows that need a look</li><li>An order that falls through is cancelled, not deleted: it stays in the list with its history</li><li>The order list saved as an Excel file whenever you want one (<i>Download as Excel</i> under <i>All orders</i>)</li><li>A daily backup (not shown in this demo)</li></ul></div>' +
       '<div><h4>Left out for now</h4><ul><li>Invoices and links to accounting software</li><li>Emails or text messages to customers</li><li>Stock and purchasing</li><li>A login for customers</li><li>A phone app (the pages already work in a phone browser)</li><li>Custom reports, and a screen where you change the roles yourself</li><li>Rebuilding the formulas of an old spreadsheet: first I would need to see what they are used for</li></ul></div></div>' +
       '<h3>What is not real here</h3><ul>' +
       '<li><b>No server and no passwords.</b> The data is kept in your own browser, and choosing a person stands in for signing in. In the real app the data is in one database on a server, each person signs in with a password, and the check that stops one person overwriting another runs on the server.</li>' +
