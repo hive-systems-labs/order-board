@@ -311,7 +311,7 @@
       const name = st.name, orders = good.map((x) => Object.assign({}, x.order, { note: [x.order.note, x.keep.length ? '[In the Excel file: ' + x.keep.join(', ') + ']' : ''].filter(Boolean).join(' '), check: x.state === 'look' ? x.msgs.join('; ') : '' }));
       st = null;
       const c = S.importRows(orders, U.me().id, name);
-      U.toast('<b>' + U.plural(c, 'order') + '</b> imported from ' + esc(name) + '. Each one says so in its history.' + (cnt.look ? ' ' + cnt.look + ' had something to check: they are listed here, and each one says what to check.' : '') + (cnt.skip ? ' ' + U.plural(cnt.skip, 'row') + ' left out.' : ''), 9000); U.showFilter(cnt.look ? 'check' : 'open'); U.go('all');
+      U.toast('<b>' + U.plural(c, 'order') + '</b> imported from ' + esc(name) + '. Each one says so in its history.' + (cnt.look === 1 ? ' One had something to check: it is listed here, and it says what to check.' : cnt.look ? ' ' + cnt.look + ' had something to check: they are listed here, and each one says what to check.' : '') + (cnt.skip ? ' ' + U.plural(cnt.skip, 'row') + ' left out.' : ''), 9000); U.showFilter(cnt.look ? 'check' : 'open'); U.go('all');
     };
   };
 })();

@@ -42,7 +42,8 @@
   });
   dlg.addEventListener('cancel', (e) => { // the Escape key
     if (!open) return;
-    if (open.mode === 'conflict') { e.preventDefault(); back(); }
+    if (U.$('cno')) { e.preventDefault(); U.$('cno').click(); } // on the question "Cancel order?" Escape answers no and stays on the order
+    else if (open.mode === 'conflict') { e.preventDefault(); back(); }
     else if (!open.warned && dirty()) { e.preventDefault(); open.warned = true; say(UNSAVED); }
   });
   /* A click beside the dialog closes it. A click on the dialog's own padding does not, and neither does one that would drop typed text. */
@@ -58,12 +59,13 @@
     const me = U.me(), role = me.role, seen = stamp(o) + '|' + me.id, again = !!open && open.mode === 'view' && open.id === id && dlg.open;
     if (again && open.seen === seen) return; // another order changed, not this one
     const f = document.activeElement, had = again && dlg.contains(f), keep = had ? f.id : '', top = again ? dlg.scrollTop : 0;
+    const ask = again && U.$('creason') ? U.$('creason').value : null; // the question "Cancel order?" is open: a redraw must not take it away, nor the reason typed so far
     open = { id, mode: 'view', seen }; last = sel(id);
     const d = U.dueText(o), i = S.stepIndex(o.step), st = S.STEPS[i], money = U.showsMoney();
     const waiting = st.owner ? S.ownerOf(st.owner) : null;
     paint('<div class="dhead"><div><span class="no">Order #' + esc(o.no) + '</span><h2 id="dtitle"' + WRAP + '>' + esc(o.customer) + '</h2></div><button type="button" class="x" id="dclose" data-close aria-label="Close">×</button></div>' +
-      '<ol class="track">' + S.STEPS.map((s, k) => '<li class="' + (k < i ? 'past' : k === i ? 'now' : '') + '">' + esc(s.label) + '</li>').join('') + '</ol>' +
-      '<p class="status"><span class="due ' + d.c + '">' + d.t + '</span>' + (o.cancelled ? ' · it was at the step “' + esc(st.label) + '”' : !waiting ? (o.doneAt ? ' · delivered ' + U.fmtDate(o.doneAt) : ' · delivered, date not recorded') : waiting.id === me.id ? ' · waiting on <b>you</b>' : ' · waiting on <b>' + esc(waiting.name) + '</b> (' + esc(waiting.title) + ')') + '</p>' +
+      '<ol class="track">' + S.STEPS.map((s, k) => '<li class="' + (o.cancelled ? '' : k < i ? 'past' : k === i ? 'now' : '') + '">' + esc(s.label) + '</li>').join('') + '</ol>' +
+      '<p class="status">' + (o.cancelled ? '<span class="chip s-cancelled">Cancelled</span> on ' + U.fmtDate(o.cancelled) : '<span class="due ' + d.c + '">' + d.t + '</span>') + (o.cancelled ? ' · it was at the step “' + esc(st.label) + '”' : !waiting ? (o.doneAt ? ' · delivered ' + U.fmtDate(o.doneAt) : ' · delivered, date not recorded') : waiting.id === me.id ? ' · waiting on <b>you</b>' : ' · waiting on <b>' + esc(waiting.name) + '</b> (' + esc(waiting.title) + ')') + '</p>' +
       (o.check && canEdit() ? '<div class="banner warn"><b>From the Excel file, to check:</b> ' + esc(o.check) + '. <button type="button" class="link" id="chk">Mark as checked</button></div>' : '') +
       '<dl class="facts">' + (role !== 'workshop' ? '<dt>Contact</dt><dd' + WRAP + '>' + esc(o.contact || '-') + '</dd><dt>Deliver to</dt><dd' + WRAP + '>' + esc(o.address || '-') + '</dd>' : '') +
       '<dt>Due</dt><dd>' + U.fmtDate(o.due) + '</dd>' + (o.note ? '<dt>Note</dt><dd' + WRAP + '>' + esc(o.note) + '</dd>' : '') + '</dl>' +
@@ -78,8 +80,9 @@
     dlg.scrollTop = top;
     if (had || (again && document.activeElement === document.body)) (U.$(keep) || U.$('dclose')).focus({ preventScroll: true }); // redrawing must not drop the keyboard focus
     /* A double click, or Enter held down, must not run through two steps: the button under the pointer is already the next one. */
+    const soon = () => Date.now() - movedAt < 600;
     const act = (dir) => {
-      if (Date.now() - movedAt < 600) return;
+      if (soon()) return;
       movedAt = Date.now();
       after(S.move(id, o.v, U.me().id, dir));
     };
@@ -88,20 +91,22 @@
       if (!r.ok) { U.toast('Someone else changed this order a moment ago, so nothing was done. It is shown up to date now.'); open.seen = ''; view(id); }
       else if (msg) U.toast(msg);
     };
-    if (U.$('chk')) U.$('chk').onclick = () => after(S.checked(id, o.v, U.me().id));
-    if (U.$('restore')) U.$('restore').onclick = () => after(S.restore(id, o.v, U.me().id), 'Order #' + esc(o.no) + ' is back in the list, at the step it was at.');
+    if (U.$('chk')) U.$('chk').onclick = () => { movedAt = Date.now(); after(S.checked(id, o.v, U.me().id)); };
+    if (U.$('restore')) U.$('restore').onclick = () => { if (soon()) return; movedAt = Date.now(); after(S.restore(id, o.v, U.me().id), 'Order #' + esc(o.no) + ' is back in the list, at the step it was at.'); };
     /* Cancelling asks first, in the same place, and takes a reason that goes into the history. */
-    if (U.$('cancel')) U.$('cancel').onclick = () => {
+    const askCancel = () => {
       dlg.querySelector('.actions').outerHTML = '<div class="banner warn" id="cask"><b>Cancel order #' + esc(o.no) + '?</b> It stays in the list with its history, and it can be put back later.' +
         '<label>Reason, if you want to note one<input id="creason" maxlength="120" autocomplete="off"></label>' +
         '<div class="actions"><button type="button" class="primary" id="cyes">Yes, cancel the order</button><button type="button" id="cno">No, keep it</button></div></div>';
       U.$('creason').focus();
-      U.$('cno').onclick = () => { open.seen = ''; view(id); };
-      U.$('cyes').onclick = () => after(S.cancel(id, o.v, U.me().id, U.$('creason').value), 'Order #' + esc(o.no) + ' is cancelled. It is under “Cancelled orders” in All orders.');
+      U.$('cno').onclick = () => { U.$('cask').remove(); open.seen = ''; view(id); if (U.$('cancel')) U.$('cancel').focus({ preventScroll: true }); };
+      U.$('cyes').onclick = () => { if (soon()) return; movedAt = Date.now(); after(S.cancel(id, o.v, U.me().id, U.$('creason').value), 'Order #' + esc(o.no) + ' is cancelled. It is under “Cancelled orders” in All orders.'); };
     };
+    if (U.$('cancel')) U.$('cancel').onclick = () => { if (!soon()) askCancel(); };
+    if (ask != null && U.$('cancel')) { askCancel(); U.$('creason').value = ask; if (keep && U.$(keep)) U.$(keep).focus({ preventScroll: true }); }
     if (U.$('adv')) U.$('adv').onclick = () => act(1);
     if (U.$('back')) U.$('back').onclick = () => act(-1);
-    if (U.$('edit')) U.$('edit').onclick = () => edit(id);
+    if (U.$('edit')) U.$('edit').onclick = () => { if (!soon()) edit(id); };
   }
 
   const BLANK = { name: '', qty: 1, price: '' };
@@ -131,21 +136,29 @@
     U.$('additem').onclick = () => { U.$('irows').insertAdjacentHTML('beforeend', row(BLANK)); U.$('irows').lastElementChild.querySelector('.iname').focus(); };
     U.$('irows').onclick = (e) => { if (e.target.closest('[data-rm]')) { e.target.closest('.irow').remove(); U.$('additem').focus(); } };
     U.$('oform').onsubmit = (e) => { e.preventDefault(); save(); };
-    /* A customer the list already knows: the contact and the address of their latest order are filled in, if both are still empty. */
+    /* A customer the list already knows: the contact and the address of their latest order are filled in, if both are still empty.
+       Capitals, accents and extra spaces in the name do not matter. What was filled in is taken out again when the name becomes
+       another customer's, unless somebody has typed over it. */
+    const key = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().replace(/\s+/g, ' ');
+    let got = null;
     const fill = () => {
-      const name = U.$('f-customer').value.trim().toLowerCase(), c = U.$('f-contact'), a = U.$('f-address');
+      const name = key(U.$('f-customer').value), c = U.$('f-contact'), a = U.$('f-address'), n = U.$('fillnote');
+      if (got && got.name === name) return;
+      if (got && c.value === got.contact && a.value === got.address) c.value = a.value = '';
+      got = null; n.hidden = true;
       if (!name || c.value.trim() || a.value.trim()) return;
-      const prev = S.orders().filter((x) => x.id !== id && x.customer.toLowerCase() === name && (x.contact || x.address)).pop();
+      const prev = S.orders().filter((x) => x.id !== id && key(x.customer) === name && (x.contact || x.address)).pop();
       if (!prev) return;
-      c.value = prev.contact; a.value = prev.address;
-      const n = U.$('fillnote'); n.hidden = false; n.textContent = 'Contact and address filled in from order #' + prev.no + '. Change them if this order is different.';
+      c.value = prev.contact; a.value = prev.address; got = { name, contact: prev.contact, address: prev.address };
+      const both = prev.contact && prev.address;
+      n.hidden = false; n.textContent = (both ? 'Contact and address' : prev.contact ? 'Contact' : 'Address') + ' filled in from order #' + prev.no + '. Change ' + (both ? 'them' : 'it') + ' if this order is different.';
     };
     U.$('f-customer').addEventListener('input', fill); U.$('f-customer').addEventListener('change', fill);
     if (id) U.$('sim').onclick = () => {
       const c = S.get(id); if (!c) return stale();
       const at = SIM.findIndex((s) => c.note.includes(s)), next = SIM[(at + 1) % SIM.length];
       const note = (SIM.reduce((t, s) => t.replace(s, ''), c.note).trim() + ' ' + next).trim();
-      S.update(id, c.v, { note }, other.id);
+      if (!S.update(id, c.v, { note }, other.id).ok) return stale(); // cancelled or changed in another window a moment ago
       const p = U.$('simdone'); p.hidden = false; p.textContent = other.name + ' just changed the note to: “' + note + '”. Now change the note yourself and press Save.';
     };
     U.$('f-customer').focus();
@@ -179,8 +192,12 @@
   function stale() {
     const el = U.$('stale'); if (!el || !open || !open.id) return;
     const cur = S.get(open.id), btn = U.$('oform').querySelector('[type=submit]');
-    btn.disabled = !cur; el.hidden = !!cur && stamp(cur) === stamp(open.base);
+    btn.disabled = !cur || !!cur.cancelled; el.hidden = !!cur && stamp(cur) === stamp(open.base);
     if (!cur) el.textContent = 'This order is no longer in the list: it was removed in another window, so it cannot be saved. Copy what you still need, then press Cancel.';
+    else if (cur.cancelled) {
+      const h = (since(open.base, cur) || []).filter((x) => x.what.indexOf('cancelled the order') === 0).pop();
+      el.innerHTML = 'While you were editing, ' + (h ? told([h]) : 'this order was cancelled in another window') + '. A cancelled order cannot be changed, so this cannot be saved. Copy what you still need, then press Cancel.';
+    }
     else if (!el.hidden) el.innerHTML = 'While you were editing, ' + told(since(open.base, cur)) + '. Keep going: nothing is overwritten when you save.';
   }
   /* From the choice screen back to the form, with everything that was typed still in it. */
@@ -215,7 +232,7 @@
      and a field we both changed is never written until I have seen both versions and chosen. `again`: the order changed while I was choosing. */
   function settle(again) {
     const base = open.base, data = open.data, who = U.me().id, cur = S.get(open.id);
-    if (!cur) { back(); return stale(); }
+    if (!cur || cur.cancelled) { back(); stale(); dlg.scrollTop = 0; return; }
     const news = since(base, cur), touched = stamp(cur) !== stamp(base);
     const mine = changed(open.form0, data), todo = mine.filter((k) => !same(data[k], cur[k])); // todo: my changes the order does not already have
     const both = todo.filter((k) => !same(base[k], cur[k])), rest = todo.filter((k) => !both.includes(k));

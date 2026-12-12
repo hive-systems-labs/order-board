@@ -47,30 +47,42 @@
   const hay = (o) => norm(['#' + o.no, o.customer, itemsText(o), o.items.map((i) => i.name).join(' '), o.contact].join(' '));
   const inFilter = (o) => filter === 'all' ? true : filter === 'cancelled' ? !!o.cancelled : filter === 'check' ? !!o.check : o.cancelled ? false : filter === 'open' ? o.step !== 'done' : filter === 'late' ? S.isLate(o) : o.step === filter;
   const rank = (o) => o.cancelled ? 2 : o.step === 'done' ? 1 : 0; // open orders first, then delivered, then cancelled
-  const SPECIAL = { check: ['No imported order is waiting to be checked.', ' from the Excel file, each with something to check'], cancelled: ['No order has been cancelled.', ', cancelled'] };
+  const closed = (o) => o.cancelled || o.doneAt || ''; // the day an order was delivered or cancelled: the latest comes first
+  const SPECIAL = { check: ['No imported order is waiting to be checked.', ' from the Excel file, still to check'], cancelled: ['No order has been cancelled.', ', cancelled'] };
   let shown = [];
   U.showFilter = (f) => { filter = f; q = ''; };
 
   /* The orders in the list right now, saved as an Excel file. If the Excel code cannot be loaded, the same rows are saved as CSV, which Excel also opens. */
+  let saving = false, savedAt = 0;
   function download() {
+    if (saving || Date.now() - savedAt < 1500) return; // a double click saves one file, not two
     const list = shown.slice(), name = 'orders-' + S.today();
     if (!list.length) return U.toast('There are no orders in the list to save.');
+    const rest = list.length === S.orders().length ? 'every order in the app.' : 'the ones in the list now. Change the filter' + (q.trim() ? ' or the search' : '') + ' to save others.';
     const head = ['Order #', 'Customer', 'Contact', 'Deliver to', 'Items', 'Value EUR', 'Due', 'Status', 'Delivered on', 'Note'];
-    const rows = list.map((o) => [o.no, o.customer, o.contact, o.address, itemsText(o), S.total(o), o.due, o.cancelled ? 'Cancelled' : S.step(o.step).label, o.doneAt || '', o.note]);
-    const told = (file) => U.toast('<b>' + U.plural(list.length, 'order') + '</b> saved as ' + esc(file) + ': the ones in the list now. Change the filter to save others.', 8000);
+    const rows = list.map((o) => [/^[1-9]\d{0,14}$/.test(o.no) ? +o.no : o.no, o.customer, o.contact, o.address, itemsText(o), S.total(o), o.due, o.cancelled ? 'Cancelled' : S.step(o.step).label, o.doneAt || '', o.note]);
+    const told = (file, why) => U.toast('<b>' + U.plural(list.length, 'order') + '</b> saved as ' + esc(file) + ': ' + rest + (why || ''), 8000);
     const csv = () => {
-      const cell = (v) => { v = String(v == null ? '' : v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+      /* In a CSV file Excel would run a text that starts with = + - or @ as a formula: a leading ' keeps it a text. */
+      const cell = (v) => { v = typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? "'" + v : String(v == null ? '' : v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob(['﻿' + [head].concat(rows).map((r) => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
       a.download = name + '.csv'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-      told(name + '.csv');
+      told(name + '.csv', ' It is a CSV file, which Excel also opens: the part of this page that writes Excel files could not be loaded.');
     };
+    saving = true;
     U.loadXlsx().then(() => {
       const ws = XLSX.utils.aoa_to_sheet([head].concat(rows)), wb = XLSX.utils.book_new();
+      /* The value goes in as money and the two dates as real Excel dates, so the columns sort and add up there. */
+      rows.forEach((r, i) => [[5, '#,##0.00'], [6, 'd mmm yyyy'], [8, 'd mmm yyyy']].forEach(([c, z]) => {
+        const x = ws[XLSX.utils.encode_cell({ r: i + 1, c })]; if (!x || x.v === '') return;
+        if (c !== 5) { x.t = 'n'; x.v = S.daysBetween('1899-12-30', x.v); }
+        x.z = z;
+      }));
       ws['!cols'] = [8, 26, 26, 30, 44, 11, 12, 14, 12, 40].map((wch) => ({ wch }));
       XLSX.utils.book_append_sheet(wb, ws, 'Orders'); XLSX.writeFile(wb, name + '.xlsx');
       told(name + '.xlsx');
-    }).catch(csv);
+    }).catch(csv).then(() => { saving = false; savedAt = Date.now(); }, () => { saving = false; });
   }
   const FILTERS = () => [['open', 'Open orders (not delivered yet)'], ['late', 'Late orders only']].concat(S.STEPS.map((s) => [s.key, 'Step: ' + s.label]), [['check', 'Imported orders still to check'], ['cancelled', 'Cancelled orders'], ['all', 'All orders, including delivered and cancelled']]);
   const filterName = () => { const f = FILTERS().find((x) => x[0] === filter); return f ? f[1].replace(/ \(.*| only$|, including.*/, '') : ''; };
@@ -79,6 +91,7 @@
      another window, only repaint the list below them, so the search box never loses the cursor while someone types. */
   U.views.all = (el) => {
     if (!el.querySelector('#allrows')) {
+      if (SPECIAL[filter] && !S.orders().some(inFilter)) filter = 'open'; // coming back to the page: an emptied "to check" or "cancelled" list is not shown again
       el.innerHTML = '<div class="pagehead"><div><h2>All orders</h2><p class="muted">One list for everyone. Click an order to see its details and its history.</p></div>' +
         '<span class="headbtns"><button type="button" id="export">Download as Excel</button><button type="button" class="primary" data-new="1">New order</button></span></div>' +
         '<div class="filters"><input type="search" id="q" placeholder="Search by customer, order number or item" aria-label="Search orders" autocomplete="off" value="' + esc(q) + '">' +
@@ -101,7 +114,7 @@
     const found = words.length ? all.filter((o) => { const h = hay(o); return words.every((w) => h.includes(w)); }) : all.slice();
     const list = found.filter(inFilter), more = found.length - list.length, typed = '“' + esc(q.trim()) + '”';
     shown = list;
-    list.sort((a, b) => rank(a) - rank(b) || (rank(a) ? (b.doneAt || '').localeCompare(a.doneAt || '') || byNo(b, a) : byDue(a, b)));
+    list.sort((a, b) => rank(a) - rank(b) || (rank(a) ? closed(b).localeCompare(closed(a)) || byNo(b, a) : byDue(a, b)));
     const showAll = '<button type="button" class="link" data-show="all">Show ' + (more === 1 ? 'it' : 'all ' + found.length) + '</button>';
     let count, empty = '';
     if (!all.length) { count = ''; empty = 'There are no orders yet. Press “New order” to add the first one.'; }
@@ -110,7 +123,7 @@
     else if (words.length) count = U.plural(list.length, 'order') + (list.length === 1 ? ' matches ' : ' match ') + typed + (more && filter !== 'all' ? '. ' + more + ' more outside “' + esc(filterName()) + '”. ' + showAll : '.');
     else if (!list.length) { count = ''; empty = filter === 'late' ? 'Nothing is late.' : filter === 'open' ? 'There are no open orders. Delivered orders are under “All orders, including delivered and cancelled”.' : SPECIAL[filter] ? SPECIAL[filter][0] : 'No orders at the step “' + esc(S.step(filter).label) + '” right now.'; }
     else count = U.plural(list.length, 'order') + (filter === 'all' ? '' : filter === 'open' ? ', not delivered yet' : filter === 'late' ? ' past the due date' : SPECIAL[filter] ? SPECIAL[filter][1] : ' at the step “' + esc(S.step(filter).label) + '”') +
-      (filter === 'all' ? '. Open orders first, delivered and cancelled ones at the end.' : filter === 'done' ? '. Latest first.' : list.length > 1 ? '. Most urgent first.' : '.');
+      (filter === 'all' ? '. Open orders first, delivered and cancelled ones at the end.' : list.length < 2 ? '.' : filter === 'done' || filter === 'cancelled' ? '. Latest first.' : '. Most urgent first.');
     if (U.$('allcount').innerHTML !== count) U.$('allcount').innerHTML = count;
     U.$('allcount').hidden = !count;
     keepFocus(U.$('allrows'), () => { U.$('allrows').innerHTML = list.length ? '<div class="tablewrap"><table class="orders"><thead><tr><th>Order</th><th>Customer</th><th>Items</th><th>Due</th><th>Step</th>' + (money ? '<th class="num">Value</th>' : '') + '</tr></thead><tbody>' +

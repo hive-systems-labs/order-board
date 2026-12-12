@@ -159,8 +159,9 @@ fieldset button.link { min-height: 40px; margin-bottom: -6px; } .irow input { mi
 .headbtns { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; }
 .chip.s-cancelled { background: #eceff1; color: #5a6672; } .chip.s-check { background: var(--amberbg); color: var(--amber); margin-left: 4px; }
 #cask label { display: grid; gap: 4px; margin: 10px 0 0; font-weight: 400; } #cask input { width: 100%; } #cask .actions { margin: 10px 0 0; } #fillnote { margin: -4px 0 10px; font-size: 13px; }
+.history li, .banner { overflow-wrap: anywhere; }
 /* On a phone the tables inside panels become one block per row, each value with its heading in front, so nothing scrolls sideways. */
-@media (max-width: 560px) {
+@media (max-width: 800px) {
   table.stack, table.stack > tbody { display: block; }
   table.stack > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   table.stack > tbody > tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; padding: 10px 4px; border-bottom: 1px solid #edf1f4; }
@@ -171,5 +172,9 @@ fieldset button.link { min-height: 40px; margin-bottom: -6px; } .irow input { mi
   table.stack > tbody > tr > td.wide { order: 1; flex: 1 1 100%; color: inherit; }
   table.stack > tbody > tr > td[data-h]::before { content: attr(data-h) ": "; color: var(--muted); font-size: 12px; font-weight: 400; }
   table.imp.stack > tbody > tr { padding: 10px; } table.imp.stack > tbody > tr.skip { background: #fdf3f2; } table.imp.stack > tbody > tr.look { background: #fffaea; }
-  .headbtns { width: 100%; } .headbtns button { flex: 1; }
+  table.stack > tbody > tr > td[data-h]:has(> .chip) { min-width: max-content !important; }
+}
+@media (max-width: 560px) {
+  .headbtns { width: 100%; align-items: stretch; } .headbtns button { flex: 1; }
+  .banner button.link { display: block; padding: 9px 0; margin-bottom: -9px; }
 }

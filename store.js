@@ -182,6 +182,7 @@
     create(data, who) { sync(); const o = create(data, who); commit([{ order: o, h: o.history[0] }]); return o; },
     update: (id, baseV, changes, who) => change(id, baseV, who, (o) => {
       const keys = Object.keys(changes || {}).filter((k) => FIELDS[k]), next = clean(Object.assign({}, o, changes));
+      if (o.cancelled) return ''; // a cancelled order is put back first, then changed
       keys.forEach((k) => { o[k] = next[k]; });
       return keys.length ? 'changed the ' + keys.map((k) => FIELDS[k]).join(', ') : '';
     }),

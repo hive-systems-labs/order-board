@@ -11,7 +11,7 @@ A demo of an internal order app for a small team that keeps its orders in shared
 1. **Switch person** with *Signed in as* at the top of the page. Tomas in the workshop sees only what he has to make, with no prices. Viktor, the owner, sees everything.
 2. **Move an order.** As Tomas, press *Start work* on an order. Switch to Viktor: the dashboard has already counted it. Open the order under *All orders* and its history says who did it and when.
 3. **Two people, one order.** As Maria, open an order, press *Edit*, then *Have Viktor change this order now*. Change the note yourself and press *Save*. Nothing is overwritten: both versions are shown and you choose.
-4. **Bring in the Excel file.** As Viktor, open *Bring in the Excel file* and press *Use the sample file*. Every row that has a problem is listed before anything is imported.
+4. **Bring in the Excel file.** As Viktor, open *Bring in the Excel file* and press *Use the sample file*. Every row that has a problem is listed before anything is imported. After the import, the orders that need a look are listed with a *to check* note until someone marks them as checked.
 5. **The small things a shared file cannot do.** Under *All orders*, *Download as Excel* saves the list you are looking at. An order that falls through is cancelled with a reason instead of deleted, and can be put back. Type a known customer into a new order and the contact and address are filled in.
 6. Open the page in two windows of the same browser with a different person in each. A change made in one appears in the other.
 
@@ -43,7 +43,7 @@ Then open http://localhost:8000/. Opening `index.html` straight from disk also w
 - **Role limits here only hide things on the page.** Anyone can switch person or read the stored data. In a production build the server enforces the limits.
 - **"Another window" means another window of the same browser.** Changes travel through the browser's `storage` event, not over a network.
 - **The company, customers and orders are invented.** The steps are a guess at a typical process.
-- **The import is the simple case:** one sheet of the file (the one that looks most like an order list), one row per order, one item per order. Excel files are read with [SheetJS](https://sheetjs.com/), loaded from its CDN when a file is chosen; CSV files are read without it.
+- **The import is the simple case:** one sheet of the file (the one that looks most like an order list), one row per order, one item per order. Excel files are read and written with [SheetJS](https://sheetjs.com/), loaded from its CDN the first time it is needed; CSV files are read without it, and if it cannot be loaded *Download as Excel* saves a CSV file instead.
 - No automated tests and no backup: those belong to the production build.
 
 `python samples/make_sample.py` rebuilds the sample spreadsheet (needs `openpyxl`).
