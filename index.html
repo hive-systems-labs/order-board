@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>order-board: one shared list of orders instead of Excel files</title>
+<meta name="description" content="A working sketch of an internal order app for a small team: orders move through steps, each person sees their part, the owner gets a dashboard, and the old Excel data is brought in once.">
+<meta property="og:title" content="order-board: one shared list of orders instead of Excel files">
+<meta property="og:description" content="Orders that move through steps, a view for each person, an owner dashboard and a one-time Excel import. Runs in the browser with sample data.">
+<meta property="og:image" content="https://hive-systems-labs.github.io/order-board/docs/screenshot.jpg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <svg viewBox="327 111 438 503" aria-hidden="true"><path fill="#fff" d="M338 238 545 118 757 240 757 485 550 606 550 581 735 473 735 253 545 144 361 251Z M335 248 357 261 357 473 541 581 541 606 335 486Z M469 273 508 273 508 344 582 344 582 273 621 273 621 502 697 457 707 463 582 537 582 381 508 381 508 453 469 453Z"/><path fill="#5fb4ee" d="M550 170 714 264 714 455 703 449 703 270 550 183Z"/></svg>
+  <div class="brand"><h1>order-board</h1><p>One shared list of orders instead of Excel files</p></div>
+  <span class="sp"></span>
+  <label class="who">Signed in as <select id="who"></select><small id="whonote"></small></label>
+</header>
+<div class="strip">Demo with sample data. <b>Switch person</b> at the top right to see what each one sees. Nothing leaves this browser.</div>
+<nav id="nav" aria-label="Pages"></nav>
+<main id="view"></main>
+<dialog id="dlg" aria-labelledby="dtitle"></dialog>
+<div id="toasts" role="status" aria-live="polite"></div>
+<footer>
+  <span>Sample company, customers and orders are invented. Built by <a href="https://github.com/hive-systems-labs">Hive Systems Labs</a>.</span>
+  <a href="https://github.com/hive-systems-labs/order-board">Source on GitHub</a>
+</footer>
+<script src="store.js"></script>
+<script src="app.js"></script>
+<script src="orders.js"></script>
+<script src="detail.js"></script>
+<script src="dash.js"></script>
+<script src="import.js"></script>
+<script>UI.start();</script>
+</body>
+</html>
